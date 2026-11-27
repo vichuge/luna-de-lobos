@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Luna de Lobos</title>
+<meta name="theme-color" content="#0d1020">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐺</text></svg>">
+<style>
+  :root {
+    --bg: #0d1020;
+    --bg2: #161a33;
+    --card: #1d2242;
+    --line: #2c3263;
+    --text: #e9e6f5;
+    --muted: #9b98b8;
+    --moon: #f3e3a6;
+    --wolf: #e0566b;
+    --village: #6fc3a0;
+    --solo: #c79bf2;
+    --radius: 16px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  html { background: var(--bg); }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: radial-gradient(ellipse 120% 600px at 50% -10%, #2a2f5c 0%, var(--bg) 70%) no-repeat var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding: env(safe-area-inset-top) 16px calc(32px + env(safe-area-inset-bottom));
+    -webkit-tap-highlight-color: transparent;
+  }
+  main { max-width: 560px; margin: 0 auto; }
+  header { text-align: center; padding: 28px 0 12px; }
+  .moon {
+    width: 64px; height: 64px; margin: 0 auto 10px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #fff8d8, var(--moon) 55%, #c9b36d);
+    box-shadow: 0 0 40px 8px rgba(243, 227, 166, .25);
+  }
+  h1 { font-family: Georgia, "Times New Roman", serif; font-size: 2rem; margin: 0; letter-spacing: .5px; }
+  .sub { color: var(--muted); margin: 4px 0 0; font-size: .95rem; }
+  section {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 18px; margin-top: 16px;
+  }
+  h2 { font-size: 1.05rem; margin: 0 0 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  h2 small { font-weight: 400; color: var(--muted); font-size: .85rem; }
+  textarea {
+    width: 100%; min-height: 150px; resize: vertical; border-radius: 12px;
+    border: 1px solid var(--line); background: var(--bg2); color: var(--text);
+    padding: 12px; font: inherit; font-size: 1rem; line-height: 1.5;
+  }
+  textarea:focus { outline: 2px solid var(--moon); outline-offset: 1px; }
+  .hint { color: var(--muted); font-size: .85rem; margin: 8px 0 0; }
+  button {
+    font: inherit; border: 0; border-radius: 12px; cursor: pointer;
+    padding: 12px 16px; font-weight: 600; color: var(--text); background: var(--line);
+  }
+  button:active { transform: scale(.98); }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  .primary { background: var(--moon); color: #1a1730; width: 100%; font-size: 1.05rem; padding: 15px; }
+  .ghost { background: transparent; border: 1px solid var(--line); }
+  .small { padding: 8px 12px; font-size: .9rem; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .roles { display: grid; gap: 8px; }
+  .role-row {
+    display: grid; grid-template-columns: 32px 1fr auto; align-items: center; gap: 10px;
+    padding: 8px 10px; border-radius: 12px; background: var(--bg2);
+  }
+  .role-row .emoji { font-size: 1.5rem; text-align: center; }
+  .role-row .name { font-weight: 600; }
+  .role-row .team { font-size: .78rem; }
+  .stepper { display: flex; align-items: center; gap: 6px; }
+  .stepper button { width: 36px; height: 36px; padding: 0; font-size: 1.2rem; border-radius: 10px; }
+  .stepper output { min-width: 22px; text-align: center; font-variant-numeric: tabular-nums; font-weight: 700; }
+  .t-lobos { color: var(--wolf); }
+  .t-pueblo { color: var(--village); }
+  .t-solo { color: var(--solo); }
+  .tally { margin: 14px 0; text-align: center; font-weight: 600; }
+  .tally.bad { color: var(--wolf); }
+  .tally.ok { color: var(--village); }
+  .players { display: grid; gap: 8px; }
+  .player {
+    display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center;
+    padding: 10px 12px; border-radius: 12px; background: var(--bg2);
+  }
+  .player .pname { font-weight: 600; }
+  .player .prole { font-size: .88rem; }
+  .player.sent { opacity: .55; }
+  .masked .prole { filter: blur(6px); user-select: none; }
+  .night { margin: 0; padding-left: 22px; line-height: 1.7; }
+  .night li span { color: var(--muted); font-size: .88rem; }
+  .toast {
+    position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+    background: var(--moon); color: #1a1730; padding: 10px 18px; border-radius: 999px; font-weight: 600;
+    opacity: 0; pointer-events: none; transition: opacity .2s;
+  }
+  .toast.show { opacity: 1; }
+  /* Player view */
+  .card-wrap { perspective: 1000px; margin-top: 24px; }
+  .card {
+    position: relative; width: 100%; aspect-ratio: 3 / 4; max-height: 70vh; margin: 0 auto;
+    transform-style: preserve-3d; transition: transform .6s cubic-bezier(.2,.7,.2,1); cursor: pointer;
+  }
+  .card.flipped { transform: rotateY(180deg); }
+  .face {
+    position: absolute; inset: 0; border-radius: 22px; backface-visibility: hidden;
+    -webkit-backface-visibility: hidden; border: 1px solid var(--line);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 28px; text-align: center;
+  }
+  .back {
+    background:
+      repeating-linear-gradient(45deg, rgba(255,255,255,.03) 0 10px, transparent 10px 20px),
+      linear-gradient(160deg, #262c5a, #12152b);
+  }
+  .back .moon { width: 90px; height: 90px; }
+  .front { background: linear-gradient(160deg, #232850, #141831); transform: rotateY(180deg); }
+  .front .big { font-size: 5.5rem; line-height: 1; margin-bottom: 14px; }
+  .front h3 { font-family: Georgia, serif; font-size: 2rem; margin: 0 0 6px; }
+  .front .team { font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; font-size: .8rem; margin-bottom: 18px; }
+  .front p { color: #d4d1e8; line-height: 1.5; margin: 0; }
+  .center { text-align: center; }
+  .error { color: var(--wolf); }
+</style>
+</head>
+<body>
+<main id="app"></main>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  "use strict";
+
+  // ---------- Roles (textos originales) ----------
+  const ROLES = {
+    lobo:      { e: "🐺", n: "Lobo",          t: "lobos",  d: "Cada noche despiertas con los demás lobos y, en silencio, eligen a quién devorar. De día finge ser un aldeano más." },
+    aldeano:   { e: "🧑‍🌾", n: "Aldeano",       t: "pueblo", d: "No tienes poderes especiales. Observa, sospecha y vota con el pueblo para descubrir a los lobos." },
+    vidente:   { e: "🔮", n: "Vidente",       t: "pueblo", d: "Cada noche señalas a un jugador y el narrador te revela en secreto cuál es su rol." },
+    bruja:     { e: "🧪", n: "Bruja",         t: "pueblo", d: "Tienes dos pociones de un solo uso: una para salvar a la víctima de los lobos y otra para eliminar a quien elijas." },
+    cazador:   { e: "🏹", n: "Cazador",       t: "pueblo", d: "Si mueres, de día o de noche, disparas tu último tiro y te llevas contigo a otro jugador." },
+    cupido:    { e: "💘", n: "Cupido",        t: "pueblo", d: "La primera noche eliges a dos jugadores que quedan enamorados. Si uno muere, el otro muere de tristeza." },
+    nina:      { e: "👧", n: "Niña curiosa",  t: "pueblo", d: "Mientras los lobos están despiertos puedes espiar entreabriendo los ojos… pero si te descubren, serás su próxima presa." },
+    protector: { e: "🛡️", n: "Protector",     t: "pueblo", d: "Cada noche eliges a alguien para protegerlo de los lobos. No puedes proteger a la misma persona dos noches seguidas." },
+    anciano:   { e: "👴", n: "Anciano",       t: "pueblo", d: "Sobrevives al primer ataque de los lobos. Pero si el pueblo te elimina por votación, todos pierden sus poderes." },
+  };
+  const ORDER = ["lobo", "aldeano", "vidente", "bruja", "cazador", "cupido", "nina", "protector", "anciano"];
+  const TEAM = { lobos: "Equipo lobos", pueblo: "Equipo pueblo", solo: "Solitario" };
+
+  const NIGHT = [
+    { r: "cupido",    txt: "Cupido elige a los enamorados", note: "solo la 1ª noche; luego tocas a los dos" },
+    { r: "protector", txt: "El Protector elige a quién cuidar" },
+    { r: "vidente",   txt: "La Vidente señala a alguien", note: "le muestras su rol" },
+    { r: "lobo",      txt: "Los Lobos eligen a su víctima", note: "la Niña puede espiar" },
+    { r: "bruja",     txt: "La Bruja decide si usa sus pociones", note: "le enseñas a la víctima" },
+  ];
+
+  // ---------- Utilidades ----------
+  const $ = (sel, el = document) => el.querySelector(sel);
+  const h = (tag, attrs = {}, ...kids) => {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === "class") el.className = v;
+      else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+      else if (v !== false && v != null) el.setAttribute(k, v === true ? "" : v);
+    }
+    for (const k of kids.flat()) if (k != null && k !== false) el.append(k.nodeType ? k : document.createTextNode(k));
+    return el;
+  };
+  const toast = (msg) => {
+    const t = $("#toast"); t.textContent = msg; t.classList.add("show");
+    clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 1600);
+  };
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+    del(k) { try { localStorage.removeItem(k); } catch {} },
+  };
+  const randInt = (n) => { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; };
+  const shuffle = (arr) => { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = randInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+  // Codificación ligera del link (no es criptografía, solo evita que el rol se lea a simple vista)
+  const KEY = "lunadelobos";
+  const xor = (bytes) => bytes.map((b, i) => b ^ KEY.charCodeAt(i % KEY.length));
+  const encode = (obj) => {
+    const bytes = xor(Array.from(new TextEncoder().encode(JSON.stringify(obj))));
+    return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  };
+  const decode = (str) => {
+    const b64 = str.replace(/-/g, "+").replace(/_/g, "/");
+    const bytes = xor(Array.from(atob(b64), (c) => c.charCodeAt(0)));
+    return JSON.parse(new TextDecoder().decode(new Uint8Array(bytes)));
+  };
+  const baseUrl = () => location.origin + location.pathname;
+
+  // ---------- Vista del jugador ----------
+  function renderPlayer(code) {
+    const app = $("#app");
+    let data;
+    try { data = decode(code); } catch { data = null; }
+    const role = data && ROLES[data.r];
+    if (!role) {
+      app.replaceChildren(
+        h("header", {}, h("div", { class: "moon" }), h("h1", {}, "Luna de Lobos")),
+        h("section", { class: "center" }, h("p", { class: "error" }, "Este link no es válido. Pídele al narrador que te lo mande de nuevo."))
+      );
+      return;
+    }
+    const card = h("div", { class: "card", role: "button", "aria-label": "Toca para ver u ocultar tu rol" },
+      h("div", { class: "face back" },
+        h("div", { class: "moon" }),
+        h("h3", { style: "font-family:Georgia,serif;font-size:1.6rem;margin:18px 0 6px" }, data.n),
+        h("p", { style: "color:var(--muted);margin:0" }, "Toca la carta para ver tu rol"),
+        h("p", { style: "color:var(--muted);margin:10px 0 0;font-size:.85rem" }, "Asegúrate de que nadie esté viendo 👀")
+      ),
+      h("div", { class: "face front" },
+        h("div", { class: "big" }, role.e),
+        h("h3", {}, role.n),
+        h("div", { class: "team t-" + role.t }, TEAM[role.t]),
+        h("p", {}, role.d),
+        h("p", { style: "color:var(--muted);margin-top:22px;font-size:.85rem" }, "Toca otra vez para ocultarla")
+      )
+    );
+    card.addEventListener("click", () => card.classList.toggle("flipped"));
+    app.replaceChildren(
+      h("header", {}, h("h1", {}, "Luna de Lobos"), h("p", { class: "sub" }, "Partida " + (data.g || ""))),
+      h("div", { class: "card-wrap" }, card)
+    );
+  }
+
+  // ---------- Vista del narrador ----------
+  const state = store.get("ldl-state", { names: "", counts: {}, game: null });
+
+  function parseNames() {
+    const seen = new Set();
+    return state.names.split(/\n|,/).map((s) => s.trim()).filter((s) => s && !seen.has(s.toLowerCase()) && seen.add(s.toLowerCase()));
+  }
+  const totalRoles = () => ORDER.reduce((s, r) => s + (state.counts[r] || 0), 0);
+
+  function suggest(n) {
+    const c = {};
+    c.lobo = Math.max(1, Math.round(n / 4));
+    let special = 0;
+    const add = (r, min) => { if (n >= min) { c[r] = 1; special++; } };
+    add("vidente", 3); add("bruja", 6); add("cazador", 7); add("cupido", 8); add("protector", 10); add("nina", 11);
+    c.aldeano = Math.max(0, n - c.lobo - special);
+    return c;
+  }
+
+  function save() { store.set("ldl-state", state); }
+
+  function renderNarrator() {
+    if (state.game) return renderGame();
+    const app = $("#app");
+    const names = parseNames();
+    const total = totalRoles();
+    const ok = names.length >= 3 && total === names.length;
+
+    const ta = h("textarea", { placeholder: "Un nombre por línea\nAna\nBeto\nCarla\n…", spellcheck: "false" });
+    ta.value = state.names;
+    ta.addEventListener("input", () => { state.names = ta.value; save(); refreshTally(); });
+    ta.addEventListener("change", () => renderNarrator());
+
+    const tally = h("div", { class: "tally" });
+    const startBtn = h("button", { class: "primary", onclick: deal }, "Repartir roles");
+    function refreshTally() {
+      const n = parseNames().length, t = totalRoles();
+      const good = n >= 3 && t === n;
+      tally.className = "tally " + (good ? "ok" : "bad");
+      tally.textContent = n < 3 ? `Se necesitan al menos 3 jugadores (${n})` :
+        good ? `${n} jugadores · ${t} roles ✓` :
+        `${n} jugadores · ${t} roles — ${t > n ? "sobran " + (t - n) : "faltan " + (n - t)}`;
+      startBtn.disabled = !good;
+    }
+
+    const roleRows = ORDER.map((r) => {
+      const R = ROLES[r];
+      const out = h("output", {}, String(state.counts[r] || 0));
+      const set = (d) => { state.counts[r] = Math.max(0, (state.counts[r] || 0) + d); out.textContent = state.counts[r]; save(); refreshTally(); };
+      return h("div", { class: "role-row" },
+        h("div", { class: "emoji" }, R.e),
+        h("div", {}, h("div", { class: "name" }, R.n), h("div", { class: "team t-" + R.t }, TEAM[R.t])),
+        h("div", { class: "stepper" },
+          h("button", { "aria-label": "Quitar " + R.n, onclick: () => set(-1) }, "−"), out,
+          h("button", { "aria-label": "Agregar " + R.n, onclick: () => set(1) }, "+"))
+      );
+    });
+
+    app.replaceChildren(
+      h("header", {}, h("div", { class: "moon" }), h("h1", {}, "Luna de Lobos"), h("p", { class: "sub" }, "Reparte roles secretos · tú narras")),
+      h("section", {},
+        h("h2", {}, "1. Jugadores", h("small", {}, names.length ? names.length + " anotados" : "")),
+        ta,
+        h("p", { class: "hint" }, "Uno por línea (o separados por comas). No te incluyas si vas a narrar.")
+      ),
+      h("section", {},
+        h("h2", {}, "2. Roles",
+          h("button", { class: "ghost small", onclick: () => { state.counts = suggest(parseNames().length); save(); renderNarrator(); } }, "Sugerir")),
+        h("div", { class: "roles" }, roleRows),
+        tally,
+        startBtn
+      )
+    );
+    refreshTally();
+  }
+
+  function deal() {
+    const names = parseNames();
+    const pool = ORDER.flatMap((r) => Array(state.counts[r] || 0).fill(r));
+    if (pool.length !== names.length) return;
+    const roles = shuffle(pool);
+    const g = Math.random().toString(36).slice(2, 6).toUpperCase();
+    state.game = { g, players: names.map((n, i) => ({ n, r: roles[i], sent: false })) };
+    save();
+    renderGame();
+  }
+
+  function renderGame() {
+    const app = $("#app");
+    const { g, players } = state.game;
+    let masked = true;
+
+    const linkFor = (p) => baseUrl() + "#p=" + encode({ g, n: p.n, r: p.r });
+    const markSent = (p, row) => { p.sent = true; row.classList.add("sent"); save(); };
+
+    const list = h("div", { class: "players masked" }, players.map((p) => {
+      const R = ROLES[p.r];
+      const row = h("div", { class: "player" + (p.sent ? " sent" : "") });
+      const share = async () => {
+        const url = linkFor(p);
+        const text = `🌕 ${p.n}, este es tu rol secreto para Luna de Lobos. Ábrelo cuando nadie te vea:`;
+        if (navigator.share) {
+          try { await navigator.share({ title: "Luna de Lobos", text, url }); markSent(p, row); } catch {}
+        } else {
+          window.open("https://wa.me/?text=" + encodeURIComponent(text + " " + url), "_blank");
+          markSent(p, row);
+        }
+      };
+      const copy = async () => {
+        try { await navigator.clipboard.writeText(linkFor(p)); toast("Link de " + p.n + " copiado"); markSent(p, row); }
+        catch { prompt("Copia el link:", linkFor(p)); markSent(p, row); }
+      };
+      row.append(
+        h("div", {}, h("div", { class: "pname" }, p.n), h("div", { class: "prole t-" + R.t }, R.e + " " + R.n)),
+        h("div", { class: "row" },
+          h("button", { class: "ghost small", onclick: copy, "aria-label": "Copiar link de " + p.n }, "Copiar"),
+          h("button", { class: "small", onclick: share }, "Enviar"))
+      );
+      return row;
+    }));
+
+    const toggle = h("button", { class: "ghost small" }, "Mostrar roles");
+    toggle.addEventListener("click", () => {
+      masked = !masked; list.classList.toggle("masked", masked);
+      toggle.textContent = masked ? "Mostrar roles" : "Ocultar roles";
+    });
+
+    const inPlay = new Set(players.map((p) => p.r));
+    const nightSteps = NIGHT.filter((s) => inPlay.has(s.r));
+
+    const counts = ORDER.filter((r) => inPlay.has(r)).map((r) => `${ROLES[r].e} ${players.filter((p) => p.r === r).length}`).join("  ");
+
+    app.replaceChildren(
+      h("header", {}, h("h1", {}, "Luna de Lobos"), h("p", { class: "sub" }, `Partida ${g} · ${players.length} jugadores`)),
+      h("section", {},
+        h("h2", {}, "Manda a cada quien su link", toggle),
+        h("div", { class: "players-wrap" }, list),
+        h("p", { class: "hint" }, "Cada link muestra solo el rol de esa persona. Los que ya enviaste se ven más tenues.")
+      ),
+      h("section", {},
+        h("h2", {}, "Guía de la noche", h("small", {}, counts)),
+        h("ol", { class: "night" },
+          h("li", {}, "Todos cierran los ojos"),
+          nightSteps.map((s) => h("li", {}, s.txt, s.note ? h("span", {}, " — " + s.note) : null)),
+          h("li", {}, "Amanece: anuncias quién murió y el pueblo vota")
+        ),
+        inPlay.has("cazador") ? h("p", { class: "hint" }, "🏹 Si el Cazador muere, dispara en ese momento.") : null
+      ),
+      h("section", { class: "row" },
+        h("button", { class: "ghost", style: "flex:1", onclick: () => { if (confirm("¿Volver a repartir con los mismos jugadores y roles?")) deal(); } }, "Repartir otra vez"),
+        h("button", { class: "ghost", style: "flex:1", onclick: () => { if (confirm("¿Terminar esta partida?")) { state.game = null; save(); renderNarrator(); } } }, "Nueva partida")
+      )
+    );
+  }
+
+  // ---------- Router ----------
+  function route() {
+    const m = location.hash.match(/^#p=(.+)$/);
+    if (m) renderPlayer(m[1]); else renderNarrator();
+    window.scrollTo(0, 0);
+  }
+  window.addEventListener("hashchange", route);
+  route();
+})();
+</script>
+</body>
+</html>
