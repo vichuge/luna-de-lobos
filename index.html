@@ -123,7 +123,33 @@
   .front p { color: #d4d1e8; line-height: 1.5; margin: 0; }
   .center { text-align: center; }
   .error { color: var(--wolf); }
+  /* Salas */
+  .home-btns { display: grid; gap: 12px; margin-top: 24px; }
+  .home-btns button { padding: 18px; font-size: 1.1rem; }
+  .linkish { background: none; color: var(--muted); text-decoration: underline; font-weight: 400; width: 100%; margin-top: 18px; }
+  label { display: block; font-size: .9rem; color: var(--muted); margin: 12px 0 6px; }
+  input[type=text] {
+    width: 100%; border-radius: 12px; border: 1px solid var(--line); background: var(--bg2);
+    color: var(--text); padding: 14px; font: inherit; font-size: 1.1rem;
+  }
+  input[type=text]:focus { outline: 2px solid var(--moon); outline-offset: 1px; }
+  input.code { text-transform: uppercase; letter-spacing: 8px; text-align: center; font-size: 1.6rem; font-weight: 700; }
+  .roomcode { text-align: center; }
+  .roomcode .label { color: var(--muted); font-size: .85rem; text-transform: uppercase; letter-spacing: 2px; }
+  .roomcode .big { font-size: 3rem; font-weight: 800; letter-spacing: 10px; color: var(--moon); margin: 4px 0 8px; font-variant-numeric: tabular-nums; }
+  .status { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; color: var(--muted); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #666; display: inline-block; flex: none; }
+  .dot.on { background: var(--village); box-shadow: 0 0 8px var(--village); }
+  .dot.wait { background: var(--moon); }
+  .dot.off { background: var(--wolf); }
+  .pname-row { display: flex; align-items: center; gap: 8px; }
+  .x { background: transparent; color: var(--muted); padding: 6px 10px; font-size: 1.1rem; }
+  .empty { color: var(--muted); text-align: center; padding: 14px 0; margin: 0; }
+  .waiting { text-align: center; padding: 30px 10px; }
+  .waiting .moon { animation: pulse 2.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 60px 18px rgba(243,227,166,.35); } }
 </style>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
 <main id="app"></main>
@@ -168,6 +194,7 @@
     for (const k of kids.flat()) if (k != null && k !== false) el.append(k.nodeType ? k : document.createTextNode(k));
     return el;
   };
+  const mount = (...kids) => $("#app").replaceChildren(...kids.flat().filter((k) => k != null && k !== false));
   const toast = (msg) => {
     const t = $("#toast"); t.textContent = msg; t.classList.add("show");
     clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 1600);
@@ -192,7 +219,7 @@
     const bytes = xor(Array.from(atob(b64), (c) => c.charCodeAt(0)));
     return JSON.parse(new TextDecoder().decode(new Uint8Array(bytes)));
   };
-  const baseUrl = () => location.origin + location.pathname;
+  const baseUrl = () => location.origin + location.pathname + location.search;
 
   // ---------- Vista del jugador ----------
   function renderPlayer(code) {
@@ -201,7 +228,7 @@
     try { data = decode(code); } catch { data = null; }
     const role = data && ROLES[data.r];
     if (!role) {
-      app.replaceChildren(
+      mount(
         h("header", {}, h("div", { class: "moon" }), h("h1", {}, "Luna de Lobos")),
         h("section", { class: "center" }, h("p", { class: "error" }, "Este link no es válido. Pídele al narrador que te lo mande de nuevo."))
       );
@@ -223,7 +250,7 @@
       )
     );
     card.addEventListener("click", () => card.classList.toggle("flipped"));
-    app.replaceChildren(
+    mount(
       h("header", {}, h("h1", {}, "Luna de Lobos"), h("p", { class: "sub" }, "Partida " + (data.g || ""))),
       h("div", { class: "card-wrap" }, card)
     );
@@ -287,7 +314,7 @@
       );
     });
 
-    app.replaceChildren(
+    mount(
       h("header", {}, h("div", { class: "moon" }), h("h1", {}, "Luna de Lobos"), h("p", { class: "sub" }, "Reparte roles secretos · tú narras")),
       h("section", {},
         h("h2", {}, "1. Jugadores", h("small", {}, names.length ? names.length + " anotados" : "")),
@@ -361,7 +388,7 @@
 
     const counts = ORDER.filter((r) => inPlay.has(r)).map((r) => `${ROLES[r].e} ${players.filter((p) => p.r === r).length}`).join("  ");
 
-    app.replaceChildren(
+    mount(
       h("header", {}, h("h1", {}, "Luna de Lobos"), h("p", { class: "sub" }, `Partida ${g} · ${players.length} jugadores`)),
       h("section", {},
         h("h2", {}, "Manda a cada quien su link", toggle),
@@ -384,13 +411,378 @@
     );
   }
 
-  // ---------- Router ----------
-  function route() {
-    const m = location.hash.match(/^#p=(.+)$/);
-    if (m) renderPlayer(m[1]); else renderNarrator();
-    window.scrollTo(0, 0);
+  // =====================================================================
+  //  SALAS EN VIVO (PeerJS / WebRTC): el celular del narrador es la sala
+  // =====================================================================
+  const PREFIX = "lunadelobos-v1-";
+  const qs = new URLSearchParams(location.search);
+  const PEER_OPTS = { debug: 1 };
+  if (qs.get("peerhost")) Object.assign(PEER_OPTS, { host: qs.get("peerhost"), port: +qs.get("peerport") || 9000, path: "/", secure: false });
+  const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const genCode = () => Array.from({ length: 4 }, () => CODE_CHARS[randInt(CODE_CHARS.length)]).join("");
+  const peerOk = () => typeof window.Peer === "function";
+  const go = (hash) => { if (location.hash === hash) route(); else location.hash = hash; };
+  let view = "";
+  const rerender = (v) => { if (view === v) route(true); };
+
+  function noPeerMsg() {
+    return h("section", { class: "center" }, h("p", { class: "error" }, "No se pudo cargar el módulo de conexión. Revisa tu internet y recarga la página."));
   }
-  window.addEventListener("hashchange", route);
+
+  // ---------- Inicio ----------
+  function renderHome() {
+    const saved = store.get("ldl-host", null);
+    const savedPl = store.get("ldl-player", null);
+    mount(
+      h("header", {}, h("div", { class: "moon" }), h("h1", {}, "Luna de Lobos"), h("p", { class: "sub" }, "Roles secretos para jugar en persona")),
+      h("div", { class: "home-btns" },
+        saved ? h("button", { class: "primary", onclick: () => go("#narrar") }, `Volver a mi sala ${saved.code}`) : null,
+        savedPl && savedPl.code ? h("button", { class: savedPl && !saved ? "primary" : "", onclick: () => go("#jugar") }, `Volver a la sala ${savedPl.code} como ${savedPl.name}`) : null,
+        h("button", { class: saved || savedPl ? "" : "primary", onclick: () => { if (saved && !confirm(`Se cerrará tu sala ${saved.code}. ¿Crear una nueva?`)) return; hostStop(true); go("#narrar"); } }, saved ? "🌕 Crear sala nueva" : "🌕 Crear sala (narrador)"),
+        h("button", { class: "ghost", onclick: () => { playerLeave(); pl.msg = ""; go("#jugar"); } }, "🙋 Unirme a una sala")
+      ),
+      h("button", { class: "linkish", onclick: () => go("#links") }, "Repartir con links por WhatsApp")
+    );
+  }
+
+  // ---------- Narrador (anfitrión) ----------
+  const host = { peer: null, code: null, g: null, counts: {}, players: [], status: "off", error: "" };
+
+  function hostSave() {
+    store.set("ldl-host", { code: host.code, g: host.g, counts: host.counts, players: host.players.map(({ pid, name, role }) => ({ pid, name, role })) });
+  }
+  function hostStop(clear) {
+    if (host.peer) { const p = host.peer; host.peer = null; try { p.destroy(); } catch {} }
+    host.players.forEach((p) => (p.conn = null));
+    host.status = "off";
+    clearTimeout(host.timer); host.timer = null; host.dead = false;
+    if (clear) { store.del("ldl-host"); host.code = null; host.players = []; host.g = null; host.counts = {}; }
+  }
+  function hostStart() {
+    if (host.peer || host.timer || host.dead) return;
+    const saved = store.get("ldl-host", null);
+    if (saved) {
+      Object.assign(host, { code: saved.code, g: saved.g, counts: saved.counts || {} });
+      host.players = (saved.players || []).map((p) => ({ ...p, online: false, conn: null }));
+    } else {
+      Object.assign(host, { code: genCode(), g: null, counts: {}, players: [] });
+    }
+    hostSave();
+    hostOpen(0);
+  }
+  function hostOpen(attempt) {
+    host.status = "connecting"; host.error = "";
+    const peer = new Peer(PREFIX + host.code, PEER_OPTS);
+    host.peer = peer;
+    const mine = () => host.peer === peer;
+    peer.on("open", () => { if (!mine()) return; host.status = "on"; rerender("narrar"); });
+    peer.on("connection", (conn) => {
+      conn.on("data", (d) => mine() && hostData(conn, d));
+      const gone = () => mine() && hostClose(conn);
+      conn.on("close", gone); conn.on("error", gone);
+    });
+    peer.on("disconnected", () => {
+      if (!mine() || peer.destroyed) return;
+      host.status = "connecting"; rerender("narrar");
+      setTimeout(() => { if (mine() && !peer.destroyed && peer.disconnected) peer.reconnect(); }, 1500);
+    });
+    peer.on("error", (err) => {
+      if (!mine()) return;
+      if (err.type === "unavailable-id") {
+        peer.destroy(); host.peer = null;
+        if (!host.players.length && !host.g) { host.code = genCode(); hostSave(); hostOpen(0); }
+        else if (attempt < 8) { host.status = "connecting"; host.error = "Recuperando tu sala…"; hostRetry(attempt + 1); }
+        else { host.status = "off"; host.dead = true; host.error = "Tu sala anterior sigue ocupada. Crea una sala nueva."; }
+      } else if (["network", "server-error", "socket-error", "socket-closed", "browser-incompatible"].includes(err.type)) {
+        peer.destroy(); host.peer = null;
+        host.status = "off"; host.error = err.type === "browser-incompatible" ? "Este navegador no soporta salas en vivo." : "Sin conexión al servidor. Reintentando…";
+        if (err.type !== "browser-incompatible") hostRetry(attempt); else host.dead = true;
+      }
+      rerender("narrar");
+    });
+    rerender("narrar");
+  }
+  function hostRetry(attempt) {
+    clearTimeout(host.timer);
+    host.timer = setTimeout(() => { host.timer = null; if (!host.peer && !host.dead && host.code) hostOpen(attempt); }, 4000);
+  }
+  const sendTo = (p, msg) => { try { if (p.conn && p.conn.open) p.conn.send(msg); } catch {} };
+  const roleMsg = (p) => ({ type: "role", r: p.role, g: host.g, code: host.code });
+
+  function hostData(conn, d) {
+    if (!d || typeof d !== "object") return;
+    if (d.type === "join") {
+      const name = String(d.name || "").trim().slice(0, 24) || "Jugador";
+      const pid = String(d.pid || "").slice(0, 40);
+      let p = host.players.find((x) => x.pid === pid);
+      if (p) {
+        if (p.conn && p.conn !== conn) { try { p.conn.close(); } catch {} }
+        p.name = name;
+      } else {
+        p = { pid, name, role: null };
+        host.players.push(p);
+      }
+      p.conn = conn; p.online = true;
+      sendTo(p, { type: "welcome", code: host.code, name });
+      if (p.role && host.g) sendTo(p, roleMsg(p));
+      hostSave(); rerender("narrar");
+    } else if (d.type === "leave") {
+      host.players = host.players.filter((x) => x.conn !== conn);
+      try { conn.close(); } catch {}
+      hostSave(); rerender("narrar");
+    }
+  }
+  function hostClose(conn) {
+    const p = host.players.find((x) => x.conn === conn);
+    if (p) { p.online = false; p.conn = null; rerender("narrar"); }
+  }
+  function hostKick(p) {
+    if (!confirm(`¿Sacar a ${p.name} de la sala?`)) return;
+    sendTo(p, { type: "kicked" });
+    const c = p.conn;
+    setTimeout(() => { try { c && c.close(); } catch {} }, 300);
+    host.players = host.players.filter((x) => x !== p);
+    hostSave(); renderHost();
+  }
+  function hostDeal() {
+    const pool = ORDER.flatMap((r) => Array(host.counts[r] || 0).fill(r));
+    if (pool.length !== host.players.length || pool.length < 3) return;
+    const roles = shuffle(pool);
+    let g; do { g = genCode(); } while (g === host.g);
+    host.g = g;
+    host.players.forEach((p, i) => { p.role = roles[i]; sendTo(p, roleMsg(p)); });
+    hostSave(); renderHost();
+    const offline = host.players.filter((p) => !p.online).length;
+    toast(offline ? `Roles repartidos · ${offline} sin conexión (lo recibirán al volver)` : "Roles repartidos");
+  }
+
+  function renderHost() {
+    view = "narrar";
+    if (!peerOk()) { mount(h("header", {}, h("h1", {}, "Luna de Lobos")), noPeerMsg()); return; }
+    hostStart();
+    const n = host.players.length;
+    const total = ORDER.reduce((s, r) => s + (host.counts[r] || 0), 0);
+    const ready = n >= 3 && total === n;
+    const dealt = !!host.g && host.players.some((p) => p.role);
+    const invite = baseUrl() + "#jugar=" + host.code;
+
+    const statusEl = h("span", { class: "status" },
+      h("span", { class: "dot " + (host.status === "on" ? "on" : host.status === "connecting" ? "wait" : "off") }),
+      host.status === "on" ? "Sala abierta" : host.error || "Conectando…");
+
+    const shareInvite = async () => {
+      const text = "🌕 Únete a mi partida de Luna de Lobos. Código: " + host.code;
+      if (navigator.share) { try { await navigator.share({ title: "Luna de Lobos", text, url: invite }); } catch {} }
+      else { try { await navigator.clipboard.writeText(invite); toast("Link de invitación copiado"); } catch { prompt("Copia el link:", invite); } }
+    };
+
+    let masked = true;
+    const list = h("div", { class: "players masked" },
+      n ? host.players.map((p) => {
+        const R = p.role && ROLES[p.role];
+        return h("div", { class: "player" },
+          h("div", {},
+            h("div", { class: "pname-row" }, h("span", { class: "dot " + (p.online ? "on" : "off"), title: p.online ? "Conectado" : "Desconectado" }), h("span", { class: "pname" }, p.name)),
+            R ? h("div", { class: "prole t-" + R.t }, R.e + " " + R.n) : h("div", { class: "prole", style: "color:var(--muted)" }, dealt ? "Sin rol (entró después)" : "Esperando reparto")),
+          h("button", { class: "x", "aria-label": "Sacar a " + p.name, onclick: () => hostKick(p) }, "✕"));
+      }) : h("p", { class: "empty" }, "Todavía no entra nadie. Comparte el código 👆"));
+    const toggle = h("button", { class: "ghost small" }, "Mostrar roles");
+    toggle.addEventListener("click", () => { masked = !masked; list.classList.toggle("masked", masked); toggle.textContent = masked ? "Mostrar roles" : "Ocultar roles"; });
+
+    const tally = h("div", { class: "tally " + (ready ? "ok" : "bad") },
+      n < 3 ? `Se necesitan al menos 3 jugadores (${n})` :
+      ready ? `${n} jugadores · ${total} roles ✓` :
+      `${n} jugadores · ${total} roles — ${total > n ? "sobran " + (total - n) : "faltan " + (n - total)}`);
+
+    const roleRows = ORDER.map((r) => {
+      const R = ROLES[r];
+      const set = (d) => { host.counts[r] = Math.max(0, (host.counts[r] || 0) + d); hostSave(); renderHost(); };
+      return h("div", { class: "role-row" },
+        h("div", { class: "emoji" }, R.e),
+        h("div", {}, h("div", { class: "name" }, R.n), h("div", { class: "team t-" + R.t }, TEAM[R.t])),
+        h("div", { class: "stepper" },
+          h("button", { "aria-label": "Quitar " + R.n, onclick: () => set(-1) }, "−"), h("output", {}, String(host.counts[r] || 0)),
+          h("button", { "aria-label": "Agregar " + R.n, onclick: () => set(1) }, "+")));
+    });
+
+    const inPlay = new Set(host.players.map((p) => p.role).filter(Boolean));
+    const nightSteps = NIGHT.filter((s) => inPlay.has(s.r));
+
+    mount(
+      h("header", {}, h("h1", {}, "Luna de Lobos"), h("p", { class: "sub" }, "Eres el narrador")),
+      h("section", { class: "roomcode" },
+        h("div", { class: "label" }, "Código de la sala"),
+        h("div", { class: "big" }, host.code),
+        statusEl,
+        h("p", { class: "hint" }, "Los demás abren esta misma página, tocan «Unirme» y escriben el código."),
+        h("button", { class: "ghost small", style: "margin-top:8px", onclick: shareInvite }, "Compartir invitación")),
+      h("section", {},
+        h("h2", {}, `Jugadores (${n})`, dealt ? toggle : null),
+        list),
+      h("section", {},
+        h("h2", {}, "Roles", h("button", { class: "ghost small", onclick: () => { host.counts = suggest(n); hostSave(); renderHost(); } }, "Sugerir")),
+        h("div", { class: "roles" }, roleRows),
+        tally,
+        h("button", { class: "primary", disabled: !ready, onclick: () => { if (!dealt || confirm("¿Repartir roles nuevos a todos?")) hostDeal(); } }, dealt ? "Repartir de nuevo" : "Repartir roles")),
+      dealt ? h("section", {},
+        h("h2", {}, "Guía de la noche"),
+        h("ol", { class: "night" },
+          h("li", {}, "Todos cierran los ojos"),
+          nightSteps.map((s) => h("li", {}, s.txt, s.note ? h("span", {}, " — " + s.note) : null)),
+          h("li", {}, "Amanece: anuncias quién murió y el pueblo vota")),
+        inPlay.has("cazador") ? h("p", { class: "hint" }, "🏹 Si el Cazador muere, dispara en ese momento.") : null) : null,
+      h("section", { class: "row" },
+        h("button", { class: "ghost", style: "flex:1", onclick: () => go("") }, "Inicio"),
+        h("button", { class: "ghost", style: "flex:1", onclick: () => { if (confirm("¿Cerrar la sala? Todos se desconectarán.")) { host.players.forEach((p) => sendTo(p, { type: "closed" })); setTimeout(() => { hostStop(true); go(""); }, 300); } } }, "Cerrar sala"))
+    );
+  }
+
+  // ---------- Jugador ----------
+  const pl = { peer: null, conn: null, code: "", name: "", role: null, g: null, status: "idle", flipped: false, retry: null, msg: "" };
+  const myPid = (() => { let id = store.get("ldl-pid", null); if (!id) { id = Math.random().toString(36).slice(2) + Date.now().toString(36); store.set("ldl-pid", id); } return id; })();
+  function plSave() { store.set("ldl-player", { code: pl.code, name: pl.name, role: pl.role, g: pl.g }); }
+  function plLoad() { const s = store.get("ldl-player", null); if (s) Object.assign(pl, { code: s.code || "", name: s.name || "", role: s.role || null, g: s.g || null }); }
+
+  function playerLeave(silent) {
+    clearTimeout(pl.retry);
+    if (pl.conn && pl.conn.open && !silent) { try { pl.conn.send({ type: "leave" }); } catch {} }
+    const p = pl.peer; pl.peer = null; pl.conn = null;
+    setTimeout(() => { try { p && p.destroy(); } catch {} }, 200);
+    const name = pl.name;
+    Object.assign(pl, { code: "", role: null, g: null, status: "idle", flipped: false });
+    pl.name = name;
+    store.set("ldl-player", { name });
+  }
+  function playerConnect() {
+    clearTimeout(pl.retry);
+    if (!pl.code) return;
+    if (!pl.peer || pl.peer.destroyed) {
+      const peer = new Peer(PEER_OPTS);
+      pl.peer = peer;
+      const mine = () => pl.peer === peer;
+      peer.on("open", () => mine() && playerDial());
+      peer.on("disconnected", () => { if (mine() && !peer.destroyed) setTimeout(() => mine() && !peer.destroyed && peer.disconnected && peer.reconnect(), 1500); });
+      peer.on("error", (err) => {
+        if (!mine()) return;
+        if (err.type === "peer-unavailable") { pl.status = "nosala"; }
+        else if (["network", "server-error", "socket-error", "socket-closed"].includes(err.type)) { pl.status = "reconnecting"; peer.destroy(); pl.peer = null; }
+        else if (err.type === "browser-incompatible") { pl.status = "error"; pl.msg = "Este navegador no soporta salas en vivo."; rerender("jugar"); return; }
+        pl.retry = setTimeout(playerConnect, 3500);
+        rerender("jugar");
+      });
+      if (pl.status !== "waiting" && pl.status !== "role") pl.status = "connecting";
+      rerender("jugar");
+    } else if (pl.peer.open) playerDial();
+  }
+  function playerDial() {
+    const conn = pl.peer.connect(PREFIX + pl.code, { reliable: true });
+    let opened = false;
+    conn.on("open", () => { opened = true; pl.conn = conn; conn.send({ type: "join", pid: myPid, name: pl.name }); });
+    conn.on("data", (d) => {
+      if (!d || typeof d !== "object") return;
+      if (d.type === "welcome") { pl.status = pl.role ? "role" : "waiting"; }
+      else if (d.type === "role") {
+        if (d.g !== pl.g) pl.flipped = false;
+        pl.role = d.r; pl.g = d.g; pl.status = "role";
+        if (navigator.vibrate) navigator.vibrate(120);
+      }
+      else if (d.type === "kicked") { playerLeave(true); pl.msg = "El narrador te sacó de la sala."; }
+      else if (d.type === "closed") { playerLeave(true); pl.msg = "El narrador cerró la sala."; }
+      plSave(); rerender("jugar");
+    });
+    conn.on("close", () => {
+      if (pl.conn !== conn && opened) return;
+      if (!pl.code) return;
+      pl.conn = null; pl.status = "reconnecting"; rerender("jugar");
+      pl.retry = setTimeout(playerConnect, 2500);
+    });
+  }
+
+  function renderJoin(prefill) {
+    plLoad();
+    const code = h("input", { type: "text", class: "code", maxlength: "4", autocomplete: "off", autocapitalize: "characters", placeholder: "ABCD", inputmode: "text" });
+    code.value = (prefill || pl.code || "").toUpperCase();
+    const name = h("input", { type: "text", maxlength: "24", autocomplete: "nickname", placeholder: "Tu nombre" });
+    name.value = pl.name || "";
+    const err = h("p", { class: "error", style: "min-height:1.2em;margin:10px 0 0" }, pl.msg || "");
+    const submit = (e) => {
+      e.preventDefault();
+      const c = code.value.trim().toUpperCase(), n = name.value.trim();
+      if (!/^[A-Z]{4}$/.test(c)) { err.textContent = "El código tiene 4 letras."; return; }
+      if (!n) { err.textContent = "Escribe tu nombre."; return; }
+      Object.assign(pl, { code: c, name: n, role: null, g: null, flipped: false, msg: "", status: "connecting" });
+      plSave(); playerConnect(); renderPlayerRoom();
+    };
+    mount(
+      h("header", {}, h("div", { class: "moon" }), h("h1", {}, "Luna de Lobos"), h("p", { class: "sub" }, "Únete a la partida")),
+      h("section", {},
+        h("form", { onsubmit: submit },
+          h("label", {}, "Código de la sala"), code,
+          h("label", {}, "Tu nombre"), name,
+          err,
+          h("button", { class: "primary", type: "submit", style: "margin-top:14px" }, "Entrar"))),
+      h("button", { class: "linkish", onclick: () => go("") }, "Volver al inicio")
+    );
+    (code.value ? name : code).focus();
+  }
+
+  function renderPlayerRoom() {
+    view = "jugar";
+    const role = pl.role && ROLES[pl.role];
+    const leave = h("button", { class: "linkish", onclick: () => { if (confirm("¿Salir de la sala?")) { playerLeave(); go(""); } } }, "Salir de la sala");
+    const head = h("header", {}, h("h1", {}, "Luna de Lobos"),
+      h("p", { class: "sub" }, `Sala ${pl.code} · ${pl.name}`));
+    const conn = { connecting: ["wait", "Conectando…"], reconnecting: ["wait", "Reconectando…"], nosala: ["off", `No encontramos la sala ${pl.code}. Reintentando…`], waiting: ["on", "Conectado"], role: ["on", "Conectado"], error: ["off", pl.msg] }[pl.status] || ["wait", "…"];
+    const statusEl = h("p", { class: "center", style: "margin:8px 0 0" }, h("span", { class: "status" }, h("span", { class: "dot " + conn[0] }), conn[1]));
+
+    if (!role) {
+      mount(head, statusEl,
+        h("section", { class: "waiting" },
+          h("div", { class: "moon" }),
+          h("p", { style: "font-size:1.1rem;margin:18px 0 6px" }, pl.status === "waiting" ? "¡Ya estás dentro!" : "Entrando a la sala…"),
+          h("p", { style: "color:var(--muted);margin:0" }, "Espera a que el narrador reparta los roles.")),
+        pl.status === "nosala" ? h("button", { class: "linkish", onclick: () => { const c = pl.code; playerLeave(true); go("#jugar=" + c); } }, "Cambiar código") : null,
+        leave);
+      return;
+    }
+    const card = h("div", { class: "card" + (pl.flipped ? " flipped" : ""), role: "button", "aria-label": "Toca para ver u ocultar tu rol" },
+      h("div", { class: "face back" },
+        h("div", { class: "moon" }),
+        h("h3", { style: "font-family:Georgia,serif;font-size:1.6rem;margin:18px 0 6px" }, pl.name),
+        h("p", { style: "color:var(--muted);margin:0" }, "Toca la carta para ver tu rol"),
+        h("p", { style: "color:var(--muted);margin:10px 0 0;font-size:.85rem" }, "Asegúrate de que nadie esté viendo 👀")),
+      h("div", { class: "face front" },
+        h("div", { class: "big" }, role.e),
+        h("h3", {}, role.n),
+        h("div", { class: "team t-" + role.t }, TEAM[role.t]),
+        h("p", {}, role.d),
+        h("p", { style: "color:var(--muted);margin-top:22px;font-size:.85rem" }, "Toca otra vez para ocultarla")));
+    card.addEventListener("click", () => { pl.flipped = !pl.flipped; card.classList.toggle("flipped", pl.flipped); });
+    mount(head, statusEl, h("div", { class: "card-wrap" }, card), leave);
+  }
+
+  function renderJugar(prefill) {
+    view = "jugar";
+    if (!peerOk()) { mount(h("header", {}, h("h1", {}, "Luna de Lobos")), noPeerMsg()); return; }
+    plLoad();
+    if (prefill && prefill !== pl.code) { if (pl.code) playerLeave(true); return renderJoin(prefill); }
+    if (!pl.code) return renderJoin(prefill);
+    if (!pl.peer) playerConnect();
+    renderPlayerRoom();
+  }
+
+  // ---------- Router ----------
+  function route(keepScroll) {
+    const hs = location.hash;
+    let m;
+    if ((m = hs.match(/^#p=(.+)$/))) { view = "p"; renderPlayer(m[1]); }
+    else if (hs === "#links") { view = "links"; renderNarrator(); }
+    else if (hs === "#narrar") renderHost();
+    else if ((m = hs.match(/^#jugar(?:=([A-Za-z]{4}))?$/))) renderJugar(m[1] && m[1].toUpperCase());
+    else { view = "home"; renderHome(); }
+    if (keepScroll !== true) window.scrollTo(0, 0);
+  }
+  window.addEventListener("hashchange", () => route());
   route();
 })();
 </script>
